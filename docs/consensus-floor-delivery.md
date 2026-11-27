@@ -1,6 +1,10 @@
 # Mining from a verified consensus floor: development brief
 
-Decision for review: use H=2,750,000 (state AFTER block H; next block H+1). PR #6 (53bbea5f) specifies H=2,700,000. Keep its golden vectors as regression fixtures. Do not silently reinterpret its manifest or treat either checkpoint hash as a state commitment. Inventory anchor-specific constants before selecting the new anchor.
+Decision: keep the single existing mainnet floor H=2,700,000 from PR #6 (53bbea5f). Export state immediately after H; validate block 2,700,001 next. Keep the codec vectors. The checkpoint identifies the block, not the consensus state root.
+
+The original floor was chosen comfortably outside the spam traffic and before the influx of users via Pluton's tipbot and CEXSwap wallets. Long-time users were encouraged to send their full balance to themselves, creating later outputs that a wallet can discover without scanning the earliest blocks. This was optional: preserve archive-backed wallet restore from genesis for users who still need old outputs or complete transaction history. Never silently clamp a historical restore to the floor.
+
+Do not introduce a competing floor. Around 3,700,000 is the earliest point to consider another one, not an activation height or commitment.
 
 ## Capture before changing daemon behavior
 1. Preserve the private non-pruned archive and original bootstrap. Never rewind the live node or copy a moving DB directory. Use a consistent local RocksDB checkpoint or isolated replay. Verify complete raw block/transaction coverage to H, canonical hashes and replay through H on a disposable database. Abort on missing history. A checkpoint at today's tip alone is not state at H.
