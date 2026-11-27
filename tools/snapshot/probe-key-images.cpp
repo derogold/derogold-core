@@ -15,7 +15,7 @@ int main(int n,char**v){
  auto k=it->key(),s=it->value();if(!k.starts_with(key)||k.size()!=key.size()+32){fprintf(stderr,"unexpected key at included=%llu excluded=%llu key=",(unsigned long long)count,(unsigned long long)excluded);for(unsigned char c:k.ToString())fprintf(stderr,"%02x",c);fputc(10,stderr);return 5;}
  uint32_t height=0;
  if(s.starts_with(value)&&s.size()==value.size()+4){auto h=(const unsigned char*)s.data()+value.size();height=h[0]|uint32_t(h[1])<<8|uint32_t(h[2])<<16|uint32_t(h[3])<<24;}
- else if(k.ToString().substr(key.size())==unhex("d16debe42301e5a55a1367dd2c1e92589cd8f1dd56f45b3517f5a220ec207589")&&s==family+std::string(5,'\0')){height=225948;fprintf(stderr,"repaired_known_key_image=d16debe42301e5a55a1367dd2c1e92589cd8f1dd56f45b3517f5a220ec207589 height=225948\n");}
+ else if(k.ToString().substr(key.size())==unhex("d16debe42301e5a55a1367dd2c1e92589cd8f1dd56f45b3517f5a220ec207589")&&s==unhex("0111010101010201000000000000000000")){height=225948;fprintf(stderr,"repaired_known_key_image=d16debe42301e5a55a1367dd2c1e92589cd8f1dd56f45b3517f5a220ec207589 height=225948\n");}
  else {fprintf(stderr,"unexpected value at included=%llu excluded=%llu key=",(unsigned long long)count,(unsigned long long)excluded);for(unsigned char c:k.ToString())fprintf(stderr,"%02x",c);fprintf(stderr," value_bytes=%zu value_prefix=",s.size());for(unsigned char c:s.ToString().substr(0,64))fprintf(stderr,"%02x",c);fputc(10,stderr);return 5;}
  unsigned char h[4]={static_cast<unsigned char>(height),static_cast<unsigned char>(height>>8),static_cast<unsigned char>(height>>16),static_cast<unsigned char>(height>>24)};
  if(height>2700000){++excluded;continue;}
