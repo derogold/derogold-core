@@ -327,7 +327,7 @@ all_key_image_records ||
 all_consensus_window_records
 ```
 
-`canonical_state_header` is the canonical encoding of: format version, network,
+`canonical_state_header` starts with eight-byte magic `DGSTATE1`, then uses the same little-endian/string rules to encode: format version, network,
 genesis hash, anchor height/hash/previous hash/timestamp/major/minor version,
 cumulative difficulty, already-generated coins, already-generated transaction
 count, output count, key-image count, and consensus-record count. Transport and

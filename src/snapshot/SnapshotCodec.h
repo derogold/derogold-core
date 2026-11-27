@@ -23,14 +23,15 @@ namespace CryptoNote::Snapshot
     struct Limits
     {
         uint64_t maxManifestBytes = 1024 * 1024;
-        uint64_t maxChunks = 16384;
-        uint64_t maxOutputs = 500000000;
-        uint64_t maxKeyImages = 500000000;
+        uint64_t maxChunks = 65536;
+        uint64_t maxOutputs = 2000000000;
+        uint64_t maxKeyImages = 1000000000;
         uint64_t maxConsensusRecords = 1024;
         uint64_t maxRecordBytes = 65536;
-        uint16_t maxStringBytes = 256;
+        uint16_t maxNetworkBytes = 32;
+        uint16_t maxSourceCommitBytes = 128;
         uint16_t maxPathBytes = 240;
-        uint16_t maxWindowItems = 512;
+        uint16_t maxWindowItems = 2048;
     };
 
     enum class ChunkType : uint8_t

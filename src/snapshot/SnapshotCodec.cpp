@@ -25,6 +25,7 @@ namespace CryptoNote::Snapshot
         const uint8_t OUTPUT_MAGIC[8] = {'D', 'G', 'O', 'U', 'T', '0', '0', '1'};
         const uint8_t KEY_IMAGE_MAGIC[8] = {'D', 'G', 'K', 'I', '0', '0', '0', '1'};
         const uint8_t CONSENSUS_MAGIC[8] = {'D', 'G', 'C', 'W', '0', '0', '0', '1'};
+        const uint8_t STATE_HEADER_MAGIC[8] = {'D', 'G', 'S', 'T', 'A', 'T', 'E', '1'};
 
         void append(Bytes &out, uint8_t value)
         {
@@ -274,7 +275,7 @@ namespace CryptoNote::Snapshot
         appendMagic(out, MANIFEST_MAGIC);
         appendLe16(out, manifest.formatVersion);
         appendLe16(out, manifest.minReaderVersion);
-        appendString(out, manifest.network, limits.maxStringBytes, "network");
+        appendString(out, manifest.network, limits.maxNetworkBytes, "network");
         appendHash(out, manifest.genesisHash);
         appendLe32(out, manifest.anchorHeight);
         appendHash(out, manifest.anchorHash);
@@ -285,7 +286,7 @@ namespace CryptoNote::Snapshot
         appendLe64(out, manifest.cumulativeDifficulty);
         appendLe64(out, manifest.alreadyGeneratedCoins);
         appendLe64(out, manifest.alreadyGeneratedTransactions);
-        appendString(out, manifest.sourceCommit, limits.maxStringBytes, "source commit");
+        appendString(out, manifest.sourceCommit, limits.maxSourceCommitBytes, "source commit");
         appendLe32(out, manifest.sourceDbSchemaVersion);
         appendLe64(out, manifest.outputCount);
         appendLe64(out, manifest.keyImageCount);
@@ -329,7 +330,7 @@ namespace CryptoNote::Snapshot
             throw FormatError("unsupported manifest version");
         }
 
-        manifest.network = reader.readString(limits.maxStringBytes, "network");
+        manifest.network = reader.readString(limits.maxNetworkBytes, "network");
         manifest.genesisHash = reader.readPod<Crypto::Hash>("genesis hash");
         manifest.anchorHeight = reader.readLe32();
         manifest.anchorHash = reader.readPod<Crypto::Hash>("anchor hash");
@@ -340,7 +341,7 @@ namespace CryptoNote::Snapshot
         manifest.cumulativeDifficulty = reader.readLe64();
         manifest.alreadyGeneratedCoins = reader.readLe64();
         manifest.alreadyGeneratedTransactions = reader.readLe64();
-        manifest.sourceCommit = reader.readString(limits.maxStringBytes, "source commit");
+        manifest.sourceCommit = reader.readString(limits.maxSourceCommitBytes, "source commit");
         manifest.sourceDbSchemaVersion = reader.readLe32();
         manifest.outputCount = reader.readLe64();
         manifest.keyImageCount = reader.readLe64();
@@ -565,8 +566,24 @@ namespace CryptoNote::Snapshot
         bytes.insert(bytes.end(), domain.begin(), domain.end());
         bytes.push_back(0);
 
-        const Bytes manifestBytes = encodeManifest(manifest, false);
-        bytes.insert(bytes.end(), manifestBytes.begin(), manifestBytes.end());
+        Bytes stateHeader;
+        appendMagic(stateHeader, STATE_HEADER_MAGIC);
+        appendLe16(stateHeader, manifest.formatVersion);
+        appendString(stateHeader, manifest.network, Limits {}.maxNetworkBytes, "network");
+        appendHash(stateHeader, manifest.genesisHash);
+        appendLe32(stateHeader, manifest.anchorHeight);
+        appendHash(stateHeader, manifest.anchorHash);
+        appendHash(stateHeader, manifest.anchorPreviousHash);
+        appendLe64(stateHeader, manifest.anchorTimestamp);
+        append(stateHeader, manifest.anchorMajorVersion);
+        append(stateHeader, manifest.anchorMinorVersion);
+        appendLe64(stateHeader, manifest.cumulativeDifficulty);
+        appendLe64(stateHeader, manifest.alreadyGeneratedCoins);
+        appendLe64(stateHeader, manifest.alreadyGeneratedTransactions);
+        appendLe64(stateHeader, manifest.outputCount);
+        appendLe64(stateHeader, manifest.keyImageCount);
+        appendLe64(stateHeader, manifest.consensusRecordCount);
+        bytes.insert(bytes.end(), stateHeader.begin(), stateHeader.end());
 
         for (const auto &record : outputs)
         {
