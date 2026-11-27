@@ -345,7 +345,7 @@ transport object. Software approval pins the logical root, not a package hash.
 Hard parser limits for v1 are: network 32 bytes; source commit 128 bytes;
 relative path 240 bytes; 65,536 chunks; 2,000,000,000 outputs; 1,000,000,000 key
 images; 1,024 consensus records; 8 GiB uncompressed and 4 GiB compressed per
-chunk; 128 GiB uncompressed and 64 GiB compressed per package; and 2,048 entries
+chunk; 512 GiB uncompressed and 256 GiB compressed per package; and 2,048 entries
 in each consensus window. Arithmetic is checked before allocation, addition or
 multiplication. The approved initial manifest additionally pins exact counts and
 sizes measured by the verified exports; these ceilings are never expected counts.
