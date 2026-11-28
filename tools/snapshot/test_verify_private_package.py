@@ -1,4 +1,4 @@
-import hashlib,io,subprocess,tempfile,unittest
+import hashlib,io,json,subprocess,sys,tempfile,unittest
 from pathlib import Path
 from encode_manifest import encode
 from parse_manifest import parse
@@ -69,4 +69,16 @@ class Tests(unittest.TestCase):
   with tempfile.TemporaryDirectory() as d:
    p=Path(d);identity,root,c=self.package(p,key_data=row(1)+row(2,2700000))
    self.assertEqual(verify_package(p,"manifest.bin",identity,root,c)["counts"][2],2)
+ def test_cli_trust_input_bounds_and_results(self):
+  with tempfile.TemporaryDirectory() as d:
+   p=Path(d);identity,root,c=self.package(p)
+   trusted=p/"trusted.json";trusted.write_text(json.dumps(dict(identity=identity,expected_root=root,expected_consensus_hash=c)))
+   command=[sys.executable,str(Path(__file__).with_name("verify_private_package.py")),str(p),"manifest.bin",str(trusted)]
+   result=subprocess.run(command,capture_output=True,text=True)
+   self.assertEqual(result.returncode,0,result.stderr)
+   self.assertEqual(json.loads(result.stdout)["counts"],{"1":1,"2":1,"3":1})
+   for content in ("{" , "{}", " "*65537):
+    trusted.write_text(content);result=subprocess.run(command,capture_output=True,text=True)
+    self.assertNotEqual(result.returncode,0)
+    self.assertEqual(result.stdout,"")
 if __name__=="__main__":unittest.main()
