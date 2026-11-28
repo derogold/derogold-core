@@ -42,4 +42,4 @@ int main(int argc,char**argv){try{
  }
  require(it->status().ok(),"iterator error");require(scanned>0,"no output rows");require(fflush(out)==0&&fsync(fd)==0&&fclose(out)==0,"flush output");
  fprintf(stderr,"PASS scope=%s scanned=%llu kept=%llu bytes=%llu order=UNSORTED\n",limit?"bounded":"full",(unsigned long long)scanned,(unsigned long long)kept,(unsigned long long)(kept*94));
-}catch(const std::exception&e){fprintf(stderr,"FAIL %s\n",e.what());return 1;}}
+}catch(const std::exception&e){fprintf(stderr,"FAIL %s\n",e.what());return 1;}return 0;}
