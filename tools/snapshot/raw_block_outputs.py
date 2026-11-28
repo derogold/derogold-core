@@ -1,6 +1,6 @@
 """Bounded block framing for independent reconstruction; no consensus validation.
 
-Unknown extra tags fail closed rather than guessing parent-branch boundaries.
+Parent extra parsing follows the historical core parser, including ignored tags.
 """
 from raw_transaction_outputs import Reader
 from raw_transaction_hash import transaction_hash
@@ -23,18 +23,24 @@ def base(r,parent=False):
  return dict(height=height,unlock_time=unlock,outputs=outputs,extra=extra,raw=r.data[start:r.pos])
 
 def merge_depth(extra):
- r=Reader(extra);depth=None
+ r=Reader(extra);depth=None;seen=set()
  while r.pos<len(extra):
   tag=r.take(1)[0]
+  # Historical core returns success at repeated padding/pubkey/nonce.
+  if tag in (0,1,2) and tag in seen:break
+  seen.add(tag)
   if tag==0:
    if any(r.take(len(extra)-r.pos)):raise ValueError("padding")
   elif tag==1:r.take(32)
   elif tag==2:r.take(r.take(1)[0])
   elif tag==3:
-   if depth is not None:raise ValueError("duplicate merge tag")
+   if depth is not None:continue  # core consumes only the duplicate tag byte
    field=Reader(r.take(r.count()));depth=field.var();field.take(32)
-   if field.pos!=len(field.data) or depth>256:raise ValueError("merge tag bounds")
-  else:raise ValueError("unknown parent extra tag")
+   if depth>256:raise ValueError("merge tag bounds")
+   # getMergeMiningTagFromExtra retains the first parsed tag even if
+   # parsing later extra bytes fails; trailing field bytes are ignored.
+   return depth
+  else:continue  # historical core ignores unknown tag bytes
  if depth is None:raise ValueError("missing merge tag")
  return depth
 
