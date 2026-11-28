@@ -17,13 +17,13 @@ if proof["structural_check"]!="PASS":raise ValueError("canonical verification in
 source=Path("raw-full-v3-outputs.partial");canonical=Path("outputs-h2700000.sorted.partial")
 if source.stat().st_size!=canonical.stat().st_size or canonical.stat().st_size!=proof["bytes"]:raise ValueError("complete section size mismatch")
 if Path(sys.argv[1]).exists() or Path(sys.argv[2]).exists() or Path(sys.argv[2]+".comparison").exists():raise FileExistsError("comparison destinations must be new")
-if shutil.disk_usage(".").free<source.stat().st_size+16*1024**3:raise ValueError("insufficient comparison scratch reserve")
+if shutil.disk_usage(Path(sys.argv[1]).parent).free<source.stat().st_size+32*1024**3:raise ValueError("insufficient comparison scratch reserve")
 if not Path("raw-full-v3-outputs.sha256").read_text().strip():raise ValueError("missing reconstruction checksum")
 PY
 # Source proofs must remain consistent with the completed jobs.
 sha256sum -c raw-full-v3-tools.sha256
 sha256sum -c floor-output-sort-tools.sha256
-python3 "$src/compare_reconstruction_sorted.py" raw-full-v3-outputs.partial outputs-h2700000.sorted.partial "$scratch" "$receipt.comparison"
+python3 "$src/compare_reconstruction_parallel.py" raw-full-v3-outputs.partial outputs-h2700000.sorted.partial "$scratch" "$receipt.comparison"
 python3 - "$receipt" <<'PY'
 import json,sys
 from pathlib import Path
