@@ -8,10 +8,11 @@ from test_encode_manifest import MANIFEST
 from verify_private_package import verify_package
 
 class Tests(unittest.TestCase):
- def package(self,p,duplicate=False):
+ def package(self,p,duplicate=False,key_data=None):
   output=b"DGOUT001"+bytes(86)
   sections=[output*(2 if duplicate else 1),b"DGKI0001"+bytes(36),consensus(2700000,[1],[2],[3],bytes(32))]
-  m=dict(MANIFEST,output_count=2 if duplicate else 1)
+  if key_data is not None:sections[1]=key_data
+  m=dict(MANIFEST,output_count=2 if duplicate else 1,key_image_count=len(sections[1])//44)
   root=logical_root(m,[io.BytesIO(s) for s in sections]);chunks=[]
   for i,s in enumerate(sections,1):
    packed=subprocess.check_output(["zstd","-q","-c"],input=s);name=f"{i}.zst";(p/name).write_bytes(packed)
@@ -59,4 +60,13 @@ class Tests(unittest.TestCase):
    root=logical_root(m,[io.BytesIO(b"".join(rows)),io.BytesIO(key),io.BytesIO(cw)])
    (p/"manifest.bin").write_bytes(encode(m,outputs+chunks[1:],root))
    self.assertEqual(verify_package(p,"manifest.bin",identity,root,c)["counts"][1],2)
+ def test_key_image_semantic_rejections(self):
+  def row(key,height=0):return b"DGKI0001"+bytes([key])*32+height.to_bytes(4,"little")
+  for data in (row(1)+row(1),row(2)+row(1),row(1,2700001)):
+   with self.subTest(data=data),tempfile.TemporaryDirectory() as d:
+    p=Path(d);identity,root,c=self.package(p,key_data=data)
+    with self.assertRaises(ValueError):verify_package(p,"manifest.bin",identity,root,c)
+  with tempfile.TemporaryDirectory() as d:
+   p=Path(d);identity,root,c=self.package(p,key_data=row(1)+row(2,2700000))
+   self.assertEqual(verify_package(p,"manifest.bin",identity,root,c)["counts"][2],2)
 if __name__=="__main__":unittest.main()
