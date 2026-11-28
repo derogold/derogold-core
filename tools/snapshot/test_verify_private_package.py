@@ -46,4 +46,17 @@ class Tests(unittest.TestCase):
     outputs.append(dict(type=1,index=i,path=name,uncompressed_bytes=len(row),compressed_bytes=len(packed),logical_hash=hashlib.sha256(row).hexdigest(),compressed_hash=hashlib.sha256(packed).hexdigest()))
    (p/"manifest.bin").write_bytes(encode(m,outputs+chunks[1:],claimed))
    with self.assertRaisesRegex(ValueError,"output order/index"):verify_package(p,"manifest.bin",identity,root,c)
+ def test_valid_cross_chunk_indexes(self):
+  with tempfile.TemporaryDirectory() as d:
+   p=Path(d);identity,_,c=self.package(p,True)
+   m,chunks,_=parse((p/"manifest.bin").read_bytes())
+   rows=[b"DGOUT001"+bytes(86),b"DGOUT001"+bytes(8)+(1).to_bytes(4,"little")+bytes(74)]
+   outputs=[]
+   for i,row in enumerate(rows):
+    packed=subprocess.check_output(["zstd","-q","-c"],input=row);name=f"part-{i}.zst";(p/name).write_bytes(packed)
+    outputs.append(dict(type=1,index=i,path=name,uncompressed_bytes=len(row),compressed_bytes=len(packed),logical_hash=hashlib.sha256(row).hexdigest(),compressed_hash=hashlib.sha256(packed).hexdigest()))
+   key=b"DGKI0001"+bytes(36);cw=consensus(2700000,[1],[2],[3],bytes(32))
+   root=logical_root(m,[io.BytesIO(b"".join(rows)),io.BytesIO(key),io.BytesIO(cw)])
+   (p/"manifest.bin").write_bytes(encode(m,outputs+chunks[1:],root))
+   self.assertEqual(verify_package(p,"manifest.bin",identity,root,c)["counts"][1],2)
 if __name__=="__main__":unittest.main()
