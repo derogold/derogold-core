@@ -49,3 +49,16 @@ def verify_package(directory,manifest_name,identity,expected_root,expected_conse
  if [counts[i] for i in (1,2,3)]!=[m[k] for k in ("output_count","key_image_count","consensus_record_count")]:raise ValueError("counts")
  if digest.hexdigest()!=expected_root:raise ValueError("logical root mismatch")
  return dict(status="PASS private package bytes/structure/expected identity",logical_root=expected_root,counts=counts,provenance="requires separate raw-chain equality proof")
+
+if __name__=="__main__":
+ import argparse,json
+ parser=argparse.ArgumentParser(description=__doc__)
+ parser.add_argument("directory")
+ parser.add_argument("manifest_name")
+ parser.add_argument("trusted_inputs",help="separately verified JSON; never derive trust from downloaded manifest")
+ args=parser.parse_args()
+ with open(args.trusted_inputs,"rb") as f:encoded=f.read(65537)
+ if len(encoded)>65536:raise ValueError("trusted input size limit")
+ trusted=json.loads(encoded)
+ result=verify_package(args.directory,args.manifest_name,trusted["identity"],trusted["expected_root"],trusted["expected_consensus_hash"])
+ print(json.dumps(result,sort_keys=True))
