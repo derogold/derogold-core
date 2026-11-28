@@ -7,7 +7,7 @@ from raw_transaction_hash import transaction_hash
 
 def base(r,parent=False):
  start=r.pos;version=r.var()
- if version not in ((1,2) if parent else (1,)):raise ValueError("base version")
+ if version not in ((0,1,2) if parent else (1,)):raise ValueError("base version")
  unlock=r.var()
  inputs=r.var();height=None
  if parent and inputs==0:pass
