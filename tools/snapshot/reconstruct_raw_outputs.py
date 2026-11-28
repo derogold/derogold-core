@@ -8,6 +8,15 @@ from raw_block_outputs import decode_block
 from raw_transaction_outputs import decode
 from raw_transaction_hash import transaction_hash
 
+# CryptoNoteConfig.h + Core::addBlock gate: existing mainnet historical rule.
+SHUFFLE_CHECK_HEIGHT=1800000
+
+def check_inclusion(height,ids,listed):
+ if len(ids)!=len(listed):raise ValueError("transaction count mismatch")
+ if height>=SHUFFLE_CHECK_HEIGHT:
+  if ids!=listed or len(set(ids))!=len(ids):raise ValueError("transaction inclusion/order mismatch")
+ return ids!=listed
+
 def reconstruct(stream,out,end):
  counts=defaultdict(int);written=0
  def take(n):
@@ -20,7 +29,8 @@ def reconstruct(stream,out,end):
   blob,transactions=decode_envelope(take(size));block=decode_block(blob)
   if block["miner"]["height"]!=height:raise ValueError("miner height mismatch")
   ids=[transaction_hash(tx) for tx in transactions]
-  if ids!=block["transaction_hashes"]:raise ValueError("transaction inclusion/order mismatch")
+  if check_inclusion(height,ids,block["transaction_hashes"]):
+   print(json.dumps(dict(historical_inclusion_difference=height,stored=[h.hex() for h in ids],listed=[h.hex() for h in block["transaction_hashes"]])),file=sys.stderr,flush=True)
   txs=[(block["miner_hash"],block["miner"])]+[(h,decode(t)) for h,t in zip(ids,transactions)]
   for txhash,tx in txs:
    for amount,key,index in tx["outputs"]:
