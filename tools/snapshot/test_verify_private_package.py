@@ -1,0 +1,49 @@
+import hashlib,io,subprocess,tempfile,unittest
+from pathlib import Path
+from encode_manifest import encode
+from parse_manifest import parse
+from consensus_record import encode as consensus
+from stream_logical_root import logical_root
+from test_encode_manifest import MANIFEST
+from verify_private_package import verify_package
+
+class Tests(unittest.TestCase):
+ def package(self,p,duplicate=False):
+  output=b"DGOUT001"+bytes(86)
+  sections=[output*(2 if duplicate else 1),b"DGKI0001"+bytes(36),consensus(2700000,[1],[2],[3],bytes(32))]
+  m=dict(MANIFEST,output_count=2 if duplicate else 1)
+  root=logical_root(m,[io.BytesIO(s) for s in sections]);chunks=[]
+  for i,s in enumerate(sections,1):
+   packed=subprocess.check_output(["zstd","-q","-c"],input=s);name=f"{i}.zst";(p/name).write_bytes(packed)
+   chunks.append(dict(type=i,index=0,path=name,uncompressed_bytes=len(s),compressed_bytes=len(packed),logical_hash=hashlib.sha256(s).hexdigest(),compressed_hash=hashlib.sha256(packed).hexdigest()))
+  (p/"manifest.bin").write_bytes(encode(m,chunks,root))
+  identity={k:m[k] for k in ("network","genesis_hash","anchor_height","anchor_hash")}
+  return identity,root,hashlib.sha256(sections[2]).hexdigest()
+ def test_positive_and_identity_corruption(self):
+  with tempfile.TemporaryDirectory() as d:
+   p=Path(d);identity,root,c=self.package(p)
+   self.assertEqual(verify_package(p,"manifest.bin",identity,root,c)["counts"],{1:1,2:1,3:1})
+   for ident,r,ch in [(dict(identity,network="testnet"),root,c),(identity,"0"*64,c),(identity,root,"0"*64)]:
+    with self.assertRaises(ValueError):verify_package(p,"manifest.bin",ident,r,ch)
+   original=(p/"manifest.bin").read_bytes()
+   (p/"manifest.bin").write_bytes(original[:-32]+bytes(32))
+   with self.assertRaisesRegex(ValueError,"logical root mismatch"):verify_package(p,"manifest.bin",identity,"0"*64,c)
+   (p/"manifest.bin").write_bytes(original)
+   (p/"1.zst").write_bytes(b"corrupt")
+   with self.assertRaises(ValueError):verify_package(p,"manifest.bin",identity,root,c)
+ def test_self_consistent_duplicate_rejected(self):
+  with tempfile.TemporaryDirectory() as d:
+   p=Path(d);identity,root,c=self.package(p,True)
+   with self.assertRaisesRegex(ValueError,"output order/index"):verify_package(p,"manifest.bin",identity,root,c)
+ def test_cross_chunk_duplicate_rejected(self):
+  with tempfile.TemporaryDirectory() as d:
+   p=Path(d);identity,root,c=self.package(p,True)
+   m,chunks,claimed=parse((p/"manifest.bin").read_bytes())
+   row=b"DGOUT001"+bytes(86);packed=subprocess.check_output(["zstd","-q","-c"],input=row)
+   outputs=[]
+   for i in range(2):
+    name=f"output-{i}.zst";(p/name).write_bytes(packed)
+    outputs.append(dict(type=1,index=i,path=name,uncompressed_bytes=len(row),compressed_bytes=len(packed),logical_hash=hashlib.sha256(row).hexdigest(),compressed_hash=hashlib.sha256(packed).hexdigest()))
+   (p/"manifest.bin").write_bytes(encode(m,outputs+chunks[1:],claimed))
+   with self.assertRaisesRegex(ValueError,"output order/index"):verify_package(p,"manifest.bin",identity,root,c)
+if __name__=="__main__":unittest.main()
