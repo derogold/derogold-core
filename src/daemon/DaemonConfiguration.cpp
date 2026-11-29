@@ -342,10 +342,6 @@ namespace DaemonConfig
         {
             config.daemonMode = normalizeDaemonMode(j["daemon-mode"].GetString());
         }
-        else if (j.HasMember("enable-blockexplorer-detailed") && j["enable-blockexplorer-detailed"].GetBool())
-        {
-            config.daemonMode = DaemonConfiguration::DAEMON_MODE_EXPLORER;
-        }
         else if (j.HasMember("enable-blockexplorer") && j["enable-blockexplorer"].GetBool())
         {
             config.daemonMode = DaemonConfiguration::DAEMON_MODE_EXPLORER;
