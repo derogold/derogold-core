@@ -12,7 +12,7 @@ if [ "$#" -ne 1 ]; then
   exit 2
 fi
 
-for command in bash curl sha256sum stat zstd tar mv; do
+for command in bash chmod curl id sha256sum stat zstd tar mv; do
   command -v "$command" >/dev/null || {
     echo "ready DB bootstrap requires '$command'" >&2
     exit 1
@@ -36,7 +36,24 @@ staging="$parent/.$base.ready-stage.$$"
   echo "refusing existing staging directory: $staging" >&2
   exit 1
 }
-mkdir -m 700 -- "$cache" "$staging"
+
+# The cache deliberately survives an interrupted restore so curl can resume the
+# current chunk. Refuse links, foreign ownership and non-directories before
+# reusing it; the data directory itself remains absent until atomic activation.
+if [ -L "$cache" ] || { [ -e "$cache" ] && [ ! -d "$cache" ]; }; then
+  echo "refusing unsafe ready-DB cache path: $cache" >&2
+  exit 1
+fi
+if [ -d "$cache" ]; then
+  [ "$(stat -c %u -- "$cache")" = "$(id -u)" ] || {
+    echo "refusing ready-DB cache owned by another user: $cache" >&2
+    exit 1
+  }
+  chmod 700 -- "$cache"
+else
+  mkdir -m 700 -- "$cache"
+fi
+mkdir -m 700 -- "$staging"
 cleanup() { rm -rf -- "$staging"; }
 trap cleanup EXIT HUP INT TERM
 

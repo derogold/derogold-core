@@ -124,7 +124,7 @@ docker build -t derogoldd:latest .
 
 ### Run the container
 
-**Standard node:**
+**Compact node (default on a fresh volume):**
 ```bash
 docker run -d \
     --name derogoldd \
@@ -134,14 +134,18 @@ docker run -d \
     derogoldd:latest --data-dir=/data
 ```
 
-**Fast sync from height 2,700,000:**
+On its first start, the container downloads and verifies the ready compact
+database before starting the daemon. Keep roughly 100 GB free during the
+restore. The final node uses about 46 GB at publication time.
+
+**Traditional full-history node:**
 ```bash
 docker run -d \
     --name derogoldd \
     -p 42069:42069 \
     -p 6969:6969 \
     -v derogold-data:/data \
-    derogoldd:latest --data-dir=/data --sync-from-height=2700000 --enable-mining=false
+    derogoldd:latest --data-dir=/data --sync-from-height=0
 ```
 
 **Pruned node:**
@@ -332,13 +336,24 @@ guarding it.
 
 ## Fast Sync (--sync-from-height)
 
-The DeroGold blockchain is 350 GB+ from genesis. The `--sync-from-height` flag lets a fresh node skip the historical chain and start syncing from a recent checkpoint instead, reducing initial sync time from days to hours.
+A fresh node now defaults to the verified floor at height 2,700,000. The
+bundled restore helper downloads the ready compact database as 41 immutable
+chunks, with GitHub Releases first and `bootstrap.derogold.online` as the
+fallback. It verifies every chunk, streams the archive into a private staging
+directory and moves that directory into place only after extraction succeeds.
 
-### How it works
+The published archive is 43.99 GB and restored to 45.99 GB on the builder. A
+100 GB budget leaves room for both the download cache and restored database.
+Chunks are removed as they are consumed, and an interrupted chunk resumes on
+the next run.
 
-On first launch with an empty database, the node injects a trusted anchor block at the specified height (verified against the hard-coded checkpoints) and begins downloading only blocks from that point onward. Blocks below the sync floor are trusted via the checkpoint — ring signature verification is bypassed for historical inputs that predate the floor, identically to how the standard checkpoint zone works.
+The restore helper refuses a non-empty destination. An existing full or
+compact database is opened as-is and is never replaced by automatic startup.
 
-> **Note:** A bootstrap node cannot mine. The daemon rejects `--sync-from-height` unless mining is explicitly disabled, and it refuses both mining RPC and built-in Stratum on a bootstrap database. Miners must retain the full chain to validate all outputs.
+Compact nodes retain the verified outputs and spent key images required to
+validate, mine and serve ordinary wallets from the floor onward. They do not
+contain raw blocks or complete wallet history before height 2,700,000. Keep or
+use a full-history node for genesis wallet restores and historical block data.
 
 ### Available sync floors
 
@@ -349,20 +364,21 @@ On first launch with an empty database, the node injects a trusted anchor block 
 ### Usage
 
 ```bash
-./DeroGoldd --sync-from-height=2700000 --enable-mining=false
+./DeroGoldd --sync-from-height=2700000
 ```
 
-The argument must match a supported height listed above. If the database already contains blocks the flag is silently ignored — use `--resync` first if you need a clean start.
+Height 2,700,000 is the default. Pass `--sync-from-height=0` on an empty data
+directory to build a traditional full-history node from genesis. If the
+database already contains blocks, the setting does not rewrite or replace it.
 
-### Exporting a new bootstrap state (for node operators)
+### Published data and reproducibility
 
-If you run a fully-synced node and want to add a new floor height, run this command from the daemon console:
-
-```
-export_bootstrap_state <height>
-```
-
-The height must already exist in `CryptoNoteCheckpoints.h`. Copy the printed values into a new entry in `src/config/SyncBootstrapCheckpoints.h`, rebuild, and distribute.
+The ready database, manual restore instructions and source-package route are at
+[`bootstrap.derogold.online`](https://bootstrap.derogold.online/). Design and
+acceptance evidence lives in the
+[`consensus-floor-research`](https://github.com/derogold/consensus-floor-research)
+repository. Reconstructing the 1.299 billion source rows is the builder route,
+not a normal node installation step.
 
 <p align="right">(<a href="#top">back to top</a>)</p>
 
