@@ -330,15 +330,8 @@ int main(int argc, char *argv[])
     // Load in the CLI specified parameters again to overwrite anything from the config file
     handleSettings(argc, argv, config);
 
-    if (config.syncFromHeight > 0 && config.enableMining)
-    {
-        std::cout << getProjectCLIHeader()
-                  << "Error: --sync-from-height cannot be combined with --enable-mining. "
-                     "A bootstrap node does not have the historical output data required for safe mining. "
-                     "Set --enable-mining=false."
-                  << std::endl;
-        return 1;
-    }
+    /* Mining RPC remains fail-closed until Core confirms that the complete compact
+     * floor verification state is loaded. A bare height anchor is never sufficient. */
 
     if (config.syncFromHeight > 0 && config.stratumBindPort != 0)
     {

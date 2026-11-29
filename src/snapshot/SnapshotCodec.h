@@ -119,6 +119,8 @@ namespace CryptoNote::Snapshot
     void validateCanonicalConsensusWindows(const std::vector<ConsensusWindowRecord> &records);
 
     Crypto::Hash sha256(const Bytes &bytes);
+    // Domain and canonical header for bounded-memory streaming hashers.
+    Bytes logicalStatePrefix(const Manifest &manifest);
     Crypto::Hash logicalStateRoot(
         const Manifest &manifest,
         const std::vector<OutputRecord> &outputs,

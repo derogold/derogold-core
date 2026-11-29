@@ -551,16 +551,8 @@ namespace CryptoNote::Snapshot
         return result;
     }
 
-    Crypto::Hash logicalStateRoot(
-        const Manifest &manifest,
-        const std::vector<OutputRecord> &outputs,
-        const std::vector<KeyImageRecord> &keyImages,
-        const std::vector<ConsensusWindowRecord> &consensusWindows)
+    Bytes logicalStatePrefix(const Manifest &manifest)
     {
-        validateCanonicalOutputs(outputs);
-        validateCanonicalKeyImages(keyImages);
-        validateCanonicalConsensusWindows(consensusWindows);
-
         Bytes bytes;
         const std::string domain = "DeroGold consensus snapshot v1 logical root";
         bytes.insert(bytes.end(), domain.begin(), domain.end());
@@ -584,6 +576,21 @@ namespace CryptoNote::Snapshot
         appendLe64(stateHeader, manifest.keyImageCount);
         appendLe64(stateHeader, manifest.consensusRecordCount);
         bytes.insert(bytes.end(), stateHeader.begin(), stateHeader.end());
+
+        return bytes;
+    }
+
+    Crypto::Hash logicalStateRoot(
+        const Manifest &manifest,
+        const std::vector<OutputRecord> &outputs,
+        const std::vector<KeyImageRecord> &keyImages,
+        const std::vector<ConsensusWindowRecord> &consensusWindows)
+    {
+        validateCanonicalOutputs(outputs);
+        validateCanonicalKeyImages(keyImages);
+        validateCanonicalConsensusWindows(consensusWindows);
+
+        Bytes bytes = logicalStatePrefix(manifest);
 
         for (const auto &record : outputs)
         {

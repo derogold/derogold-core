@@ -102,7 +102,7 @@ endif()
 # Add the dependencies we need
 target_link_libraries(Config rapidjson)
 target_link_libraries(Crypto rapidjson)
-target_link_libraries(CryptoNoteCore PUBLIC Common Crypto Http Logging P2P Rpc Serialization System Utilities WalletBackend rapidjson)
+target_link_libraries(CryptoNoteCore PUBLIC Common Crypto Http Logging P2P Rpc Serialization Snapshot System Utilities WalletBackend rapidjson)
 
 # RocksDBWrapper.cpp lives in this library, so this is where its headers are
 # needed. Under vcpkg they happened to be on the global include path and no

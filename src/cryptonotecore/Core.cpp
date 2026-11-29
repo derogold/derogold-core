@@ -297,6 +297,13 @@ namespace CryptoNote
             return Constants::NULL_HASH;
         }
 
+        /* Compact floor databases deliberately omit the historical gap, but
+           the P2P chain handshake always names and validates genesis. */
+        if (blockIndex == 0 && getSyncFloorHeight() > 0)
+        {
+            return currency.genesisBlockHash();
+        }
+
         return chainsLeaves[0]->getBlockHash(blockIndex);
     }
 
@@ -1682,8 +1689,15 @@ namespace CryptoNote
         }
 
         const uint32_t forkHeight = commonSegment == nullptr ? 0 : commonSegment->getTopBlockIndex() + 1;
-        const Crypto::Hash mainFirstDivergentHash = currentMain->getBlockHash(forkHeight);
-        const Crypto::Hash candidateFirstDivergentHash = candidate->getBlockHash(forkHeight);
+        /* A deliberate rewind leaves the main chain ending immediately before
+           forkHeight. Do not query a block that does not exist; cumulative work
+           decides until both branches actually contain the divergent height. */
+        const Crypto::Hash mainFirstDivergentHash = currentMain->getTopBlockIndex() < forkHeight
+            ? Constants::NULL_HASH
+            : currentMain->getBlockHash(forkHeight);
+        const Crypto::Hash candidateFirstDivergentHash = candidate->getTopBlockIndex() < forkHeight
+            ? Constants::NULL_HASH
+            : candidate->getBlockHash(forkHeight);
         const uint64_t mainWork = currentMain->getCurrentCumulativeDifficulty();
         const uint64_t candidateWork = candidate->getCurrentCumulativeDifficulty();
 
@@ -3246,6 +3260,13 @@ namespace CryptoNote
         return dbCache->getSyncFloorHeight();
     }
 
+    bool Core::hasCompactFloorState() const
+    {
+        throwIfNotInitialized();
+        auto *dbCache = dynamic_cast<DatabaseBlockchainCache *>(chainsLeaves[0]);
+        return dbCache && dbCache->hasCompactFloorState();
+    }
+
     void Core::bootstrapFromHeight(
         uint32_t bootstrapHeight,
         const Crypto::Hash &anchorHash,
@@ -3475,9 +3496,12 @@ namespace CryptoNote
             }
         }
 
-        /* Always include genesis so peers can validate our chain request. */
-        if (const auto genesisBlockHash = chain->getBlockHash(0);
-            sparseChain.back() != genesisBlockHash)
+        /* Always include genesis so peers can validate our chain request. A
+           floor node deliberately has no database row for height zero, so use
+           the canonical Currency genesis hash instead of querying the gap. */
+        const auto &genesisBlockHash =
+            syncFloor > 0 ? currency.genesisBlockHash() : chain->getBlockHash(0);
+        if (sparseChain.back() != genesisBlockHash)
         {
             sparseChain.push_back(genesisBlockHash);
         }
