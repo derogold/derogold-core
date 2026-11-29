@@ -36,7 +36,7 @@ namespace DaemonConfig
            be combined with --resync (or used on a fresh data directory) and
            must match one of the heights in SyncBootstrapCheckpoints.h that
            also appears in CryptoNoteCheckpoints.h.  Set to 0 to disable. */
-        uint32_t syncFromHeight = 0;
+        uint32_t syncFromHeight = 2700000;
 
         bool importChain = false;
         bool exportChain = false;

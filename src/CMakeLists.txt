@@ -166,6 +166,7 @@ add_custom_target(cli DEPENDS DeroGoldd zedwallet++)
 add_custom_target(cli-wallet DEPENDS zedwallet++)
 
 install(TARGETS DeroGoldd snapshot-importer zedwallet++ miner WalletApi)
+install(PROGRAMS ${CMAKE_SOURCE_DIR}/tools/bootstrap/derogold-ready-db-restore DESTINATION bin)
 
 # CPack
 set(CPACK_PACKAGE_NAME "DeroGold")

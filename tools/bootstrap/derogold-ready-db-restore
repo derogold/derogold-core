@@ -1,0 +1,151 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+version=ready-floor-db-h2999561-v1
+primary=https://github.com/derogold/derogold-floor-bootstrap/releases/download/ready-floor-db-h2999561-v1
+fallback=https://bootstrap.derogold.online/ready-floor-db-h2999561-v1
+archive_bytes=43986181779
+archive_sha256=a98087f82d7e4a64f10db64d39fe300515312ed6a333ff9b0cbf4573b70a27c7
+
+if [ "$#" -ne 1 ]; then
+  echo "usage: $0 DATA_DIRECTORY" >&2
+  exit 2
+fi
+
+for command in bash curl sha256sum stat zstd tar mv; do
+  command -v "$command" >/dev/null || {
+    echo "ready DB bootstrap requires '$command'" >&2
+    exit 1
+  }
+done
+
+destination=$1
+parent=$(dirname -- "$destination")
+base=$(basename -- "$destination")
+mkdir -p -- "$parent"
+parent=$(cd "$parent" && pwd -P)
+destination="$parent/$base"
+cache="$parent/.derogold-ready-db-cache-$version"
+staging="$parent/.$base.ready-stage.$$"
+
+[ ! -e "$destination" ] || {
+  echo "refusing to replace existing data directory: $destination" >&2
+  exit 1
+}
+[ ! -e "$staging" ] || {
+  echo "refusing existing staging directory: $staging" >&2
+  exit 1
+}
+mkdir -m 700 -- "$cache" "$staging"
+cleanup() { rm -rf -- "$staging"; }
+trap cleanup EXIT HUP INT TERM
+
+parts=(
+  'derogold-floor-db-h2999561.tar.zst.part-000|1073741824|ca6c0fa49af6d00f988d4a7d6de015e1d5c30c016288f72b0d3ebadf913437d8'
+  'derogold-floor-db-h2999561.tar.zst.part-001|1073741824|a174dd8165fdab0130b5a916f73d8dbe3f81db09fed9286c63f9b51f9b37a198'
+  'derogold-floor-db-h2999561.tar.zst.part-002|1073741824|6e2471954a1adc511e3b3ba18173733e5a91a67c6e485188632c96a165b0ed4f'
+  'derogold-floor-db-h2999561.tar.zst.part-003|1073741824|c02ab0180298a52d876d16829a920f39b594f2e02bb5daa3903fee47812599b3'
+  'derogold-floor-db-h2999561.tar.zst.part-004|1073741824|5a3799fb20bd314aa8e0ee1173b6f962ad4bca1dac7b56412018cbd062d623f1'
+  'derogold-floor-db-h2999561.tar.zst.part-005|1073741824|ce03b8805ef1d64e0a476af5e9690c124219d2aae3883026f1db55b18fd4b1f7'
+  'derogold-floor-db-h2999561.tar.zst.part-006|1073741824|722130e92cfb8b41be65be279b2ca46186b4b8b4d8cd924f417fc1ba3a984355'
+  'derogold-floor-db-h2999561.tar.zst.part-007|1073741824|29ee0ac32976df0919f0d4ea380ab584be7c5e4572a1bc7896beb76acdcc61b5'
+  'derogold-floor-db-h2999561.tar.zst.part-008|1073741824|58164902e87973bbd18d3ad62b9575f432fc4a0eecb0bbc2c8755e987bda947e'
+  'derogold-floor-db-h2999561.tar.zst.part-009|1073741824|2d5e2fe944a3b2fce28f52ae6cc358f8a384534cb8e228a133a879734049780d'
+  'derogold-floor-db-h2999561.tar.zst.part-010|1073741824|9439697155d5d6ded23f4650f85ed9dacb310d61660400a80e8dce8bc3921812'
+  'derogold-floor-db-h2999561.tar.zst.part-011|1073741824|1415473621cd82231295e3f67d1d2ae8ab39e25eccbe99442641c9cff3e45c6e'
+  'derogold-floor-db-h2999561.tar.zst.part-012|1073741824|2701ec0a9161032fe9b487972ae30c648f97c7b79902cfd9ef5f032f2296862c'
+  'derogold-floor-db-h2999561.tar.zst.part-013|1073741824|9bb0e1b353abcbe8eabe0e270decb7888192c085b3bc3b27f78aca51f5589f52'
+  'derogold-floor-db-h2999561.tar.zst.part-014|1073741824|c77733c53be250ca75d06326a1b46768ab932a39cf0accbb8d758450f2010fdd'
+  'derogold-floor-db-h2999561.tar.zst.part-015|1073741824|b8d3de99f8b2b0c2ba6d51ddf99f0f65a5ebd10dfe6be7958147738986eff4a4'
+  'derogold-floor-db-h2999561.tar.zst.part-016|1073741824|cb9ed83a63728bb9af1f018d397c443e763020125ef8bc43c23cf65738a60e67'
+  'derogold-floor-db-h2999561.tar.zst.part-017|1073741824|57335dde9ef684bbb3b37c457dec1daa0642b4495f93cd0ca1155d662f84e73f'
+  'derogold-floor-db-h2999561.tar.zst.part-018|1073741824|22f14d81e24a8473a3cd33b0c6bdf2ffdf6a89763790f9149e7002949da47fae'
+  'derogold-floor-db-h2999561.tar.zst.part-019|1073741824|dce376cc0229290b4e59c032d0cf0d487ffcabf773882ce3178ee45a104ad2fd'
+  'derogold-floor-db-h2999561.tar.zst.part-020|1073741824|e7f8575ee9b598e4e31221acdaa03c02228ec5b4c7ec89b7befb56ed69cde52b'
+  'derogold-floor-db-h2999561.tar.zst.part-021|1073741824|407bd599f8524f73c5c7f961cebfe3ee824ee1f0acb48470cdd76e983bda7997'
+  'derogold-floor-db-h2999561.tar.zst.part-022|1073741824|6232c9f16f558513926cbc63019e374353e5d42daa98b4cd1e4296ad0f23ce56'
+  'derogold-floor-db-h2999561.tar.zst.part-023|1073741824|ee06c0ed2ef001ee5612af36fb9338aac1eb0a12b8a40a0797476121a1255835'
+  'derogold-floor-db-h2999561.tar.zst.part-024|1073741824|fb0604306782365ebf8d313f9287e438963cd05fd45c2e8db5c8ca1ea7f8f05c'
+  'derogold-floor-db-h2999561.tar.zst.part-025|1073741824|927ac01db1f3e336cf942ecb90ac4c24455501fd67f6fa4d68c69d769d9b4a37'
+  'derogold-floor-db-h2999561.tar.zst.part-026|1073741824|c8b30a6bcbdb7c1efe7f2529bc37c77e9f8257dcbb3fbd0b1a091171fd3d4582'
+  'derogold-floor-db-h2999561.tar.zst.part-027|1073741824|4726be136ad0f2a4b1faa9fefb7bdc40700f1e20f648f04724437ddeff800d0b'
+  'derogold-floor-db-h2999561.tar.zst.part-028|1073741824|0045c0ea7fc4570f81448bedcefba58daec74bee58eabd0c0cf083ebeeb8237d'
+  'derogold-floor-db-h2999561.tar.zst.part-029|1073741824|2e8c4c0c6fbb9c52c1531e47b304ea14cf85affe00e972082fa873c773d206f8'
+  'derogold-floor-db-h2999561.tar.zst.part-030|1073741824|163e6c6693ea07801f88d6bd09067f6ceb3c4254b0d9f57e92ceebbc8c96431d'
+  'derogold-floor-db-h2999561.tar.zst.part-031|1073741824|1056f28b3ba0b1673c7854985204e3b9b7c0314685aaaf22ee27c7a1e09ca5a9'
+  'derogold-floor-db-h2999561.tar.zst.part-032|1073741824|ea91e2f8992e46abf23338ed434f744e90ec20250e9ef9692d9c8be1f4758bf0'
+  'derogold-floor-db-h2999561.tar.zst.part-033|1073741824|4be0aa9ce8d236ace1c93fd2fada9e9023df9f847fddba7ecc42bfe6f1ce38a7'
+  'derogold-floor-db-h2999561.tar.zst.part-034|1073741824|8922f2c0a7a42c6084dd2d6effbb3d230800f0fd3117ac03f1145e2d1e9dd194'
+  'derogold-floor-db-h2999561.tar.zst.part-035|1073741824|d2319936ba914fb39d8ad9d789eae4dd27add78ad95390272de93c7d6231188a'
+  'derogold-floor-db-h2999561.tar.zst.part-036|1073741824|cb73f93712a0761fe22d5eb5386865e111ddc7053153d473ceefda7a64b9fe37'
+  'derogold-floor-db-h2999561.tar.zst.part-037|1073741824|1ffe6f80820a0ea2936ecbfc66a04038914b9bd56b062668e99230ef87cc2946'
+  'derogold-floor-db-h2999561.tar.zst.part-038|1073741824|cad26caf5827a8400cc2f65e4b053330f3056b81217160d00c53dbd42284ed5d'
+  'derogold-floor-db-h2999561.tar.zst.part-039|1073741824|df961939864752563aaa31f60f37f77f130d6588543a25327f80326704ecd24f'
+  'derogold-floor-db-h2999561.tar.zst.part-040|1036508819|5ffd0bbf4a4c1043dd33824e6ba0e0f62e9e0d4355101823e0889ee130368524'
+)
+
+valid_part() {
+  local file=$1 expected_bytes=$2 expected_hash=$3 actual
+  [ -f "$file" ] || return 1
+  [ "$(stat -c %s -- "$file")" = "$expected_bytes" ] || return 1
+  actual=$(sha256sum -- "$file")
+  [ "${actual%% *}" = "$expected_hash" ]
+}
+
+fetch_url() {
+  local url=$1 partial=$2 expected_bytes=$3 expected_hash=$4 retries=$5
+  if [ -e "$partial" ] && [ "$(stat -c %s -- "$partial")" -gt "$expected_bytes" ]; then
+    rm -f -- "$partial"
+  fi
+  if curl --fail --location       --connect-timeout 15 --speed-limit 1024 --speed-time 60       --retry "$retries" --retry-delay 2 --retry-all-errors       --continue-at - --output "$partial" "$url"; then
+    valid_part "$partial" "$expected_bytes" "$expected_hash"
+  else
+    return 1
+  fi
+}
+
+produce_archive() {
+  local entry name expected_bytes expected_hash partial source index=0
+  for entry in "${parts[@]}"; do
+    IFS='|' read -r name expected_bytes expected_hash <<<"$entry"
+    partial="$cache/$name.partial"
+    index=$((index + 1))
+
+    if valid_part "$partial" "$expected_bytes" "$expected_hash"; then
+      source=resumed
+    elif fetch_url "$primary/$name" "$partial" "$expected_bytes" "$expected_hash" 1; then
+      source=github
+    else
+      if [ -e "$partial" ] && [ "$(stat -c %s -- "$partial")" -gt "$expected_bytes" ]; then
+        rm -f -- "$partial"
+      fi
+      if fetch_url "$fallback/$name" "$partial" "$expected_bytes" "$expected_hash" 5; then
+        source=bootstrap
+      else
+        echo "failed to download or verify $name from both mirrors" >&2
+        return 1
+      fi
+    fi
+
+    echo "verified stream chunk $index/${#parts[@]} source=$source name=$name" >&2
+    cat -- "$partial"
+    rm -f -- "$partial"
+  done
+}
+
+echo "Fresh compact node: restoring $version into $destination" >&2
+echo "Mirror order: GitHub primary, bootstrap.derogold.online fallback" >&2
+produce_archive | zstd --decompress --stdout | tar -xf - -C "$staging"
+
+[ -d "$staging/DB" ] || { echo "restored archive has no DB directory" >&2; exit 1; }
+[ -d "$staging/floor-state" ] || { echo "restored archive has no floor-state directory" >&2; exit 1; }
+[ ! -e "$destination" ] || {
+  echo "destination appeared during restore: $destination" >&2
+  exit 1
+}
+mv -T -- "$staging" "$destination"
+sync -f "$parent" 2>/dev/null || true
+rmdir -- "$cache" 2>/dev/null || true
+trap - EXIT HUP INT TERM
+printf 'PASS ready_db=%s chunks=%s archive_bytes=%s archive_sha256=%s
+'   "$destination" "${#parts[@]}" "$archive_bytes" "$archive_sha256"
