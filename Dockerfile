@@ -75,7 +75,7 @@ LABEL org.opencontainers.image.description="DeroGold is a digital assets project
 LABEL org.opencontainers.image.licenses="GPL-3.0-or-later"
 
 FROM release_default AS release_derogoldd
-COPY --from=build /usr/local/bin/DeroGoldd /usr/local/bin/
+COPY --from=build /usr/local/bin/DeroGoldd /usr/local/bin/snapshot-importer /usr/local/bin/
 EXPOSE 42069/tcp
 EXPOSE 6969/tcp
 ENTRYPOINT [ "DeroGoldd" ]
