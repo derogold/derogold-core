@@ -93,6 +93,11 @@ namespace DaemonConfig
         uint64_t dbWriteBufferSizeMB = CryptoNote::ROCKSDB_WRITE_BUFFER_MB;
         bool dbOptimize = false;
 
+        /* Run the daemon's periodic full-database compaction scheduler. This is
+           distinct from RocksDB's normal background maintenance. Mining nodes
+           can disable the expensive whole-database pass. */
+        bool automaticDbCompaction = true;
+
         /* Opt-in. A node that prunes cannot serve historical blocks to peers,
            and nothing in the P2P handshake advertises that, so a requester just
            sees missing objects and drops the connection. Defaulting this on
