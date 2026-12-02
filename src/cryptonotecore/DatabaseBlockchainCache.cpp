@@ -881,8 +881,6 @@ namespace CryptoNote
             return;
         }
 
-        auto cache = blockchainCacheFactory.createBlockchainCache(currency, this, height);
-
         using DeleteBlockInfo = std::tuple<uint32_t, Crypto::Hash, TransactionValidatorState, uint64_t>;
         std::vector<DeleteBlockInfo> deletingBlocks;
 
@@ -898,11 +896,11 @@ namespace CryptoNote
         {
             ExtendedPushedBlockInfo extendedInfo = getExtendedPushedBlockInfo(blockIndex);
 
-            auto validatorState = extendedInfo.pushedBlockInfo.validatorState;
-            logger(Logging::DEBUGGING) << "pushing block " << blockIndex << " to child segment";
-            auto blockHash = pushBlockToAnotherCache(*cache, std::move(extendedInfo.pushedBlockInfo));
+            auto validatorState = std::move(extendedInfo.pushedBlockInfo.validatorState);
+            const auto blockHash = extendedInfo.pushedBlockInfo.cachedBlock.blockHash;
 
-            deletingBlocks.emplace_back(blockIndex, blockHash, validatorState, extendedInfo.timestamp);
+            deletingBlocks.emplace_back(
+                blockIndex, blockHash, std::move(validatorState), extendedInfo.timestamp);
         }
 
         const auto blockHashes = getBlockHashes(height, currentTop - height);
@@ -993,9 +991,12 @@ namespace CryptoNote
             throw std::runtime_error(err.message());
         }
 
-        /* Remove cached blocks */
+        /* Remove cached blocks. Rewind is destructive by contract: unlike
+           split(), its discarded tail must not remain attached as an
+           alternative child. Keeping that temporary child made the same
+           daemon process treat every replacement block as an alternative
+           after --rewind-to-height. */
         cutTail(unitsCache, currentTop + 1 - height);
-        children.push_back(cache.get());
         logger(Logging::TRACE) << "Delete successful";
 
         // invalidate top block index and hash

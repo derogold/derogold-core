@@ -5,7 +5,7 @@
 #include <system_error>
 #include <vector>
 
-#if !defined(WIN32)
+#if !defined(_WIN32)
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -18,7 +18,7 @@ namespace
     constexpr uint32_t READY_DB_FLOOR_HEIGHT = 2700000;
     constexpr const char *READY_DB_HELPER = "derogold-ready-db-restore";
 
-#if !defined(WIN32)
+#if !defined(_WIN32)
     bool executable(const fs::path &path)
     {
         return !path.empty() && ::access(path.c_str(), X_OK) == 0;
@@ -127,7 +127,7 @@ namespace Daemon
             return false;
         }
 
-#if defined(WIN32)
+#if defined(_WIN32)
         error = "automatic ready-DB restore is not packaged for Windows in this build";
         return false;
 #else
