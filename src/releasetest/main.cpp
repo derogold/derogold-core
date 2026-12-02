@@ -3,15 +3,21 @@
 // Release compatibility tests for policy that must remain stable across
 // wallet and daemon changes.
 
+#include "common/CryptoNoteTools.h"
 #include "config/CryptoNoteConfig.h"
 #include "cryptonotecore/Currency.h"
+#include "cryptonotecore/DatabaseBlockchainCacheFactory.h"
 #include "cryptonotecore/ForkChoice.h"
+#include "cryptonotecore/IBlockchainCache.h"
+#include "cryptonotecore/RocksDBWrapper.h"
 #include "cryptonotecore/TransactionPoolPolicy.h"
 #include "cryptonoteprotocol/BlockRelayPolicy.h"
 #include "logging/ConsoleLogger.h"
 #include "zedwallet++/SweepMath.h"
 
+#include <chrono>
 #include <cstdlib>
+#include <filesystem>
 #include <iostream>
 #include <memory>
 #include <string>
@@ -159,6 +165,82 @@ namespace
               "unvalidated orphan is not relayed");
     }
 
+    void appendRewindFixtureBlock(
+        CryptoNote::IBlockchainCache &chain,
+        const CryptoNote::Currency &currency,
+        const uint32_t salt)
+    {
+        CryptoNote::BlockTemplate block = currency.genesisBlock();
+        block.previousBlockHash = chain.getTopBlockHash();
+        block.timestamp += salt;
+        block.nonce += salt;
+        block.baseTransaction.unlockTime += salt;
+
+        CryptoNote::RawBlock rawBlock;
+        rawBlock.block = CryptoNote::toBinaryArray(block);
+        const size_t blockSize = rawBlock.block.size();
+
+        chain.pushBlock(
+            CryptoNote::CachedBlock(block),
+            {},
+            CryptoNote::TransactionValidatorState {},
+            blockSize,
+            0,
+            1,
+            std::move(rawBlock));
+    }
+
+    void testRewindCanResumeInSameProcess()
+    {
+        namespace fs = std::filesystem;
+
+        const auto nonce = std::chrono::high_resolution_clock::now().time_since_epoch().count();
+        const fs::path dataDirectory =
+            fs::temp_directory_path() / ("derogold-rewind-test-" + std::to_string(nonce));
+        std::error_code cleanupError;
+        fs::remove_all(dataDirectory, cleanupError);
+        fs::create_directories(dataDirectory);
+
+        try
+        {
+            auto logger = std::make_shared<Logging::ConsoleLogger>(Logging::FATAL);
+            const CryptoNote::Currency currency = CryptoNote::CurrencyBuilder(logger).currency();
+            CryptoNote::DataBaseConfig config(dataDirectory.string(), 1, 64, 16, 16, 16, false, false);
+            CryptoNote::RocksDBWrapper database(logger, std::move(config));
+            database.init();
+
+            {
+                CryptoNote::DatabaseBlockchainCacheFactory factory(database, logger);
+                auto chain = factory.createRootBlockchainCache(currency);
+
+                appendRewindFixtureBlock(*chain, currency, 1);
+                appendRewindFixtureBlock(*chain, currency, 2);
+                appendRewindFixtureBlock(*chain, currency, 3);
+
+                const Crypto::Hash retainedHash = chain->getBlockHash(1);
+                chain->rewind(2);
+
+                check(chain->getTopBlockIndex() == 1, "rewind removes the requested height and tail");
+                check(chain->getTopBlockHash() == retainedHash, "rewind retains the expected canonical tip");
+                check(chain->getChildCount() == 0, "rewind does not retain the discarded tail as a child chain");
+
+                appendRewindFixtureBlock(*chain, currency, 100);
+
+                check(chain->getTopBlockIndex() == 2, "rewound cache accepts a replacement block immediately");
+                check(chain->getChildCount() == 0, "replacement block remains on the main cache after rewind");
+            }
+
+            database.shutdown();
+        }
+        catch (const std::exception &error)
+        {
+            check(false, std::string("rewind resume fixture completes without exception: ") + error.what());
+        }
+
+        fs::remove_all(dataDirectory, cleanupError);
+        check(!cleanupError, "rewind resume fixture removes its temporary database");
+    }
+
     void testConfiguredPowMap()
     {
         using namespace CryptoNote::parameters;
@@ -196,6 +278,7 @@ int main()
     testTransactionPoolPolicy();
     testHistoricalFusionBoundaries();
     testCompetingChainPolicy();
+    testRewindCanResumeInSameProcess();
     testConfiguredPowMap();
 
     if (failures != 0)

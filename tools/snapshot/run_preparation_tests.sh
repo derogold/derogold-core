@@ -1,0 +1,6 @@
+#!/bin/bash
+# Local deterministic tool tests only; not mining/wallet/importer acceptance.
+set -euo pipefail
+cd "$(dirname "$0")"
+python3 output_key.py
+python3 -W error::ResourceWarning -m unittest test_output_value test_sort_output_records test_verify_output_stream test_raw_transaction_outputs test_raw_transaction_hash test_raw_archive_envelope test_reconstruct_raw_outputs test_merge_extra test_historical_inclusion test_consensus_record test_stream_logical_root test_chunk_fixed_records test_encode_manifest test_key_image_record test_fast_archive_envelope test_compare_reconstruction_sorted test_compare_reconstruction_parallel test_compress_staging_chunks test_parse_manifest test_verify_compressed_chunk test_compress_fixed_stream test_check_manifest_layout test_decode_consensus_record test_verify_private_package

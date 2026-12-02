@@ -12,6 +12,7 @@
 #include "StratumServer.h"
 #include "DaemonCommandsHandler.h"
 #include "DaemonConfiguration.h"
+#include "ReadyDbBootstrap.h"
 #include "common/CryptoNoteTools.h"
 #include "common/IpcSocket.h"
 #include "common/FileSystemShim.h"
@@ -330,15 +331,8 @@ int main(int argc, char *argv[])
     // Load in the CLI specified parameters again to overwrite anything from the config file
     handleSettings(argc, argv, config);
 
-    if (config.syncFromHeight > 0 && config.enableMining)
-    {
-        std::cout << getProjectCLIHeader()
-                  << "Error: --sync-from-height cannot be combined with --enable-mining. "
-                     "A bootstrap node does not have the historical output data required for safe mining. "
-                     "Set --enable-mining=false."
-                  << std::endl;
-        return 1;
-    }
+    /* Mining RPC remains fail-closed until Core confirms that the complete compact
+     * floor verification state is loaded. A bare height anchor is never sufficient. */
 
     if (config.syncFromHeight > 0 && config.stratumBindPort != 0)
     {
@@ -415,6 +409,7 @@ int main(int argc, char *argv[])
         std::vector removablePaths = {
             fs::path(config.dataDirectory) / CryptoNote::parameters::P2P_NET_DATA_FILENAME,
             fs::path(config.dataDirectory) / RocksDBWrapper::DB_NAME,
+            fs::path(config.dataDirectory) / "floor-state",
         };
 
         for (const auto &path : removablePaths)
@@ -427,6 +422,26 @@ int main(int argc, char *argv[])
                 exit(1);
             }
         }
+    }
+
+    bool restoredReadyDatabase = false;
+    std::string readyDatabaseError;
+    if (!Daemon::prepareReadyFloorDatabase(
+            config.dataDirectory,
+            config.syncFromHeight,
+            fs::path(argv[0]),
+            restoredReadyDatabase,
+            readyDatabaseError))
+    {
+        std::cout << getProjectCLIHeader()
+                  << "Automatic compact database restore failed: " << readyDatabaseError << std::endl;
+        return 1;
+    }
+    if (restoredReadyDatabase)
+    {
+        std::cout << getProjectCLIHeader()
+                  << "Verified compact database activated at " << config.dataDirectory
+                  << ". Starting the node." << std::endl;
     }
 
     if (config.p2pPort <= 1024 || config.p2pPort > 65535)

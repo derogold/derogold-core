@@ -30,6 +30,7 @@
 #include <cryptonotecore/BlockchainWriteBatch.h>
 #include <cryptonotecore/DatabaseCacheData.h>
 #include <cryptonotecore/IBlockchainCacheFactory.h>
+#include <cryptonotecore/FloorState.h>
 
 namespace CryptoNote
 {
@@ -219,6 +220,8 @@ namespace CryptoNote
          */
         uint32_t getSyncFloorHeight() const;
 
+        bool hasCompactFloorState() const { return static_cast<bool>(floorState); }
+
         /**
          * Injects a bootstrap anchor block at @p anchorHeight into the database.
          *
@@ -331,6 +334,9 @@ namespace CryptoNote
         mutable std::optional<uint32_t> keyOutputAmountsCount;
 
         mutable std::unordered_map<Amount, int32_t> keyOutputCountsForAmounts;
+
+        /* Immutable pre-floor verification state. Present iff sync_floor_height is set. */
+        std::unique_ptr<FloorState> floorState;
 
         std::vector<IBlockchainCache *> children;
 

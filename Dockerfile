@@ -29,7 +29,7 @@ ARG DEV_PACKAGE="cmake ninja-build"
 # Nothing is downloaded during the build; these are for the CMake apt key
 # fetch above and for pkg-config lookups.
 ARG FETCH_PACKAGE="curl ca-certificates pkg-config"
-ARG LIB_PACKAGE="libssl-dev"
+ARG LIB_PACKAGE="libssl-dev libzstd-dev"
 
 ARG AMD64_GCC_PACKAGE="build-essential crossbuild-essential-arm64"
 ARG ARM64_GCC_PACKAGE="build-essential crossbuild-essential-amd64"
@@ -70,12 +70,13 @@ RUN --mount=type=bind,target=/usr/local/src/DeroGold,rw \
 # Default runtime environment
 ##################################################
 FROM ubuntu:${UBUNTU_VERSION} AS release_default
+RUN apt-get update && apt-get install --no-install-recommends -y libzstd1 ca-certificates curl zstd && rm -rf /var/lib/apt/lists/*
 LABEL org.opencontainers.image.source="https://github.com/derogold/derogold-core"
 LABEL org.opencontainers.image.description="DeroGold is a digital assets project focused on preserving our life environment here on Earth."
 LABEL org.opencontainers.image.licenses="GPL-3.0-or-later"
 
 FROM release_default AS release_derogoldd
-COPY --from=build /usr/local/bin/DeroGoldd /usr/local/bin/
+COPY --from=build /usr/bin/DeroGoldd /usr/bin/snapshot-importer /usr/bin/derogold-ready-db-restore /usr/local/bin/
 EXPOSE 42069/tcp
 EXPOSE 6969/tcp
 ENTRYPOINT [ "DeroGoldd" ]

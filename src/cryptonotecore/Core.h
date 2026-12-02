@@ -272,6 +272,8 @@ namespace CryptoNote
 
         virtual uint32_t getSyncFloorHeight() const override;
 
+        virtual bool hasCompactFloorState() const override;
+
         virtual void bootstrapFromHeight(uint32_t bootstrapHeight,
                                          const Crypto::Hash &anchorHash,
                                          uint64_t anchorTimestamp,

@@ -317,20 +317,38 @@ Per-chunk logical hash is SHA-256 over the concatenation of the canonical
 records in that chunk. Per-chunk compressed hash is SHA-256 over the compressed
 chunk file bytes.
 
-The logical state root is SHA-256 over:
+The package-independent logical state root is SHA-256 over:
 
 ```text
 "DeroGold consensus snapshot v1 logical root" || 0x00 ||
-manifest_without_logical_state_root ||
+canonical_state_header ||
 all_output_records ||
 all_key_image_records ||
 all_consensus_window_records
 ```
 
-Compression bytes are not part of logical identity except through
-`compressed_hash` verification for transport integrity.
+`canonical_state_header` starts with eight-byte magic `DGSTATE1`, then uses the same little-endian/string rules to encode: format version, network,
+genesis hash, anchor height/hash/previous hash/timestamp/major/minor version,
+cumulative difficulty, already-generated coins, already-generated transaction
+count, output count, key-image count, and consensus-record count. Transport and
+provenance fields are excluded: source commit/schema, chunk boundaries, paths,
+compression, compressed sizes/hashes, mirror URLs, signatures, host and time.
+Therefore rechunking, recompression or mirroring cannot change state identity.
+
+The manifest is separately authenticated by SHA-256 over its complete canonical
+bytes (including the logical root and chunk descriptors). Each logical chunk hash
+is checked while streaming canonical records; each compressed hash protects the
+transport object. Software approval pins the logical root, not a package hash.
 
 ## Parser Limits And Fail-Closed Rules
+
+Hard parser limits for v1 are: network 32 bytes; source commit 128 bytes;
+relative path 240 bytes; 65,536 chunks; 2,000,000,000 outputs; 1,000,000,000 key
+images; 1,024 consensus records; 8 GiB uncompressed and 4 GiB compressed per
+chunk; 512 GiB uncompressed and 256 GiB compressed per package; and 2,048 entries
+in each consensus window. Arithmetic is checked before allocation, addition or
+multiplication. The approved initial manifest additionally pins exact counts and
+sizes measured by the verified exports; these ceilings are never expected counts.
 
 The v1 parser rejects:
 

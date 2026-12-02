@@ -386,9 +386,9 @@ void runSnapshotCodecTests()
         expectedConsensusHex);
 
     const std::string expectedRoot =
-        "69e2b73e99a06f0ccf1c5a93756354befbd03f0c5a1af5dd6ad417b43fcdd3f0";
+        "185362f4dc9f7a6df00cd465dda0fe544d4552cd38aea30d26bbb5889c80179f";
     const std::string expectedManifestSha =
-        "c6adf5775b8867fb2c016af799aac0b9a2e6604a773300974c2e0715e3108383";
+        "dad9b537f49199ae38aae9805ba33f1aef9572c8a91e9b72023d0a17e04ecff4";
     const std::string expectedManifestHex =
         "4447534e41504d310100010007006d61696e6e6574202122232425262728292a2b2c"
         "2d2e2f303132333435363738393a3b3c3d3e3fe0322900088438ac255023638252"
@@ -407,8 +407,8 @@ void runSnapshotCodecTests()
         "00006d0000000000000016cd60bfd9e297ef809d14b82a6ce45e46d32a1bff93"
         "1946b9e193925fceb742bbf1c81a28da74d61131849b3bf9eba3caa31214a74c"
         "b32b5282fdd14fd20e611f006368756e6b732f636f6e73656e7375732d303030"
-        "3030302e62696e2e7a737469e2b73e99a06f0ccf1c5a93756354befbd03f0c"
-        "5a1af5dd6ad417b43fcdd3f0";
+        "3030302e62696e2e7a7374185362f4dc9f7a6df00cd465dda0fe544d4552cd"
+        "38aea30d26bbb5889c80179f";
 
     Manifest manifest;
     manifest.network = "mainnet";
@@ -454,6 +454,16 @@ void runSnapshotCodecTests()
     manifest.logicalStateRoot = logicalStateRoot(manifest, {output}, {keyImage}, {consensus});
     requireEqual("snapshot logical root", hashToHex(manifest.logicalStateRoot), expectedRoot);
     requireEqual("snapshot logical root repeat", hashToHex(logicalStateRoot(manifest, {output}, {keyImage}, {consensus})), expectedRoot);
+    Manifest repackagedManifest = manifest;
+    repackagedManifest.sourceCommit = "different-exporter";
+    repackagedManifest.sourceDbSchemaVersion = 99;
+    repackagedManifest.chunks[0].path = "mirror/repacked-outputs.zst";
+    repackagedManifest.chunks[0].compressedBytes += 123;
+    repackagedManifest.chunks[0].compressedHash = podFromSequentialBytes<Crypto::Hash>(0xe0);
+    requireEqual(
+        "snapshot logical root is package independent",
+        hashToHex(logicalStateRoot(repackagedManifest, {output}, {keyImage}, {consensus})),
+        expectedRoot);
 
     const Bytes manifestBytes = encodeManifest(manifest);
     requireEqual("snapshot manifest bytes", Common::toHex(manifestBytes), expectedManifestHex);

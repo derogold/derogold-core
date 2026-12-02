@@ -82,6 +82,8 @@ namespace DaemonConfig
             ("prune", "Enable pruned-node mode.", cxxopts::value<bool>(config.prune)->default_value(config.prune ? "true" : "false"))
             ("background-prune", "Enable periodic background prune task.",
              cxxopts::value<bool>(config.backgroundPrune)->default_value(config.backgroundPrune ? "true" : "false"))
+            ("automatic-db-compaction", "Enable periodic full-database compaction scheduler.",
+             cxxopts::value<bool>(config.automaticDbCompaction)->default_value(config.automaticDbCompaction ? "true" : "false"))
             ("prune-depth", "When prune mode is enabled, retain at least this many recent blocks locally.",
              cxxopts::value<uint32_t>(config.pruneDepth), "<blocks>")
             ("lite", "Lite-node mode: store full block data only from --lite-height upward. Permanent for this database, and cannot be combined with --prune or --daemon-mode explorer.",
@@ -340,10 +342,6 @@ namespace DaemonConfig
         {
             config.daemonMode = normalizeDaemonMode(j["daemon-mode"].GetString());
         }
-        else if (j.HasMember("enable-blockexplorer-detailed") && j["enable-blockexplorer-detailed"].GetBool())
-        {
-            config.daemonMode = DaemonConfiguration::DAEMON_MODE_EXPLORER;
-        }
         else if (j.HasMember("enable-blockexplorer") && j["enable-blockexplorer"].GetBool())
         {
             config.daemonMode = DaemonConfiguration::DAEMON_MODE_EXPLORER;
@@ -573,6 +571,11 @@ namespace DaemonConfig
             config.backgroundPrune = j["background-prune"].GetBool();
         }
 
+        if (j.HasMember("automatic-db-compaction"))
+        {
+            config.automaticDbCompaction = j["automatic-db-compaction"].GetBool();
+        }
+
         if (j.HasMember("prune-depth"))
         {
             config.pruneDepth = clampPruneDepth(j["prune-depth"].GetUint(), "config file");
@@ -686,6 +689,7 @@ namespace DaemonConfig
         j.AddMember("db-write-buffer-size", config.dbWriteBufferSizeMB, alloc);
         j.AddMember("prune", config.prune, alloc);
         j.AddMember("background-prune", config.backgroundPrune, alloc);
+        j.AddMember("automatic-db-compaction", config.automaticDbCompaction, alloc);
         j.AddMember("prune-depth", config.pruneDepth, alloc);
 
         j.AddMember("transaction-validation-threads", config.transactionValidationThreads, alloc);

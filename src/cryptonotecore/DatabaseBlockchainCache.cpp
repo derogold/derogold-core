@@ -664,6 +664,20 @@ namespace CryptoNote
             logger(Logging::DEBUGGING) << "top block index is null, add genesis block";
             addGenesisBlock(CachedBlock(currency.genesisBlock()));
         }
+
+        const uint32_t syncFloor = getSyncFloorHeight();
+        if (syncFloor > 0)
+        {
+            const auto path = std::filesystem::path(database.getConfig().dataDir) / "floor-state";
+            if (!std::filesystem::is_directory(path))
+            {
+                throw std::runtime_error("sync-floor database requires compact floor-state directory");
+            }
+            floorState = std::make_unique<FloorState>(path, syncFloor);
+            logger(Logging::INFO) << "Loaded compact floor verification state at height " << syncFloor
+                                  << ": outputs=" << floorState->outputCount()
+                                  << ", spent key images=" << floorState->keyImageCount();
+        }
     }
 
     bool DatabaseBlockchainCache::checkDBSchemeVersion(IDataBase &database, std::shared_ptr<Logging::ILogger> _logger)
@@ -867,8 +881,6 @@ namespace CryptoNote
             return;
         }
 
-        auto cache = blockchainCacheFactory.createBlockchainCache(currency, this, height);
-
         using DeleteBlockInfo = std::tuple<uint32_t, Crypto::Hash, TransactionValidatorState, uint64_t>;
         std::vector<DeleteBlockInfo> deletingBlocks;
 
@@ -884,11 +896,11 @@ namespace CryptoNote
         {
             ExtendedPushedBlockInfo extendedInfo = getExtendedPushedBlockInfo(blockIndex);
 
-            auto validatorState = extendedInfo.pushedBlockInfo.validatorState;
-            logger(Logging::DEBUGGING) << "pushing block " << blockIndex << " to child segment";
-            auto blockHash = pushBlockToAnotherCache(*cache, std::move(extendedInfo.pushedBlockInfo));
+            auto validatorState = std::move(extendedInfo.pushedBlockInfo.validatorState);
+            const auto blockHash = extendedInfo.pushedBlockInfo.cachedBlock.blockHash;
 
-            deletingBlocks.emplace_back(blockIndex, blockHash, validatorState, extendedInfo.timestamp);
+            deletingBlocks.emplace_back(
+                blockIndex, blockHash, std::move(validatorState), extendedInfo.timestamp);
         }
 
         const auto blockHashes = getBlockHashes(height, currentTop - height);
@@ -979,9 +991,12 @@ namespace CryptoNote
             throw std::runtime_error(err.message());
         }
 
-        /* Remove cached blocks */
+        /* Remove cached blocks. Rewind is destructive by contract: unlike
+           split(), its discarded tail must not remain attached as an
+           alternative child. Keeping that temporary child made the same
+           daemon process treat every replacement block as an alternative
+           after --rewind-to-height. */
         cutTail(unitsCache, currentTop + 1 - height);
-        children.push_back(cache.get());
         logger(Logging::TRACE) << "Delete successful";
 
         // invalidate top block index and hash
@@ -1334,7 +1349,9 @@ namespace CryptoNote
             BlockchainReadBatch batch;
             auto result = readDatabase(batch.requestKeyOutputGlobalIndexesCountForAmount(amount));
             auto found = result.getKeyOutputGlobalIndexesCountForAmounts().find(amount);
-            auto val = found != result.getKeyOutputGlobalIndexesCountForAmounts().end() ? found->second : 0;
+            auto val = found != result.getKeyOutputGlobalIndexesCountForAmounts().end()
+                ? found->second
+                : (floorState ? floorState->outputCountForAmount(amount) : 0);
             it = keyOutputCountsForAmounts.insert({amount, val}).first;
             logger(Logging::TRACE) << "updateKeyOutputCount: database replied: amount " << amount << " value " << val;
 
@@ -1546,8 +1563,11 @@ namespace CryptoNote
 
         auto readResult = batch.extractResult();
         auto it = readResult.getBlockIndexesBySpentKeyImages().find(keyImage);
-
-        return it != readResult.getBlockIndexesBySpentKeyImages().end() && it->second <= blockIndex;
+        if (it != readResult.getBlockIndexesBySpentKeyImages().end() && it->second <= blockIndex)
+        {
+            return true;
+        }
+        return floorState && blockIndex >= floorState->height() && floorState->containsSpentKeyImage(keyImage);
     }
 
     bool DatabaseBlockchainCache::checkIfSpent(const Crypto::KeyImage &keyImage) const
@@ -1639,6 +1659,18 @@ namespace CryptoNote
         Common::ArrayView<uint32_t> globalIndexes,
         std::vector<std::pair<Crypto::Hash, size_t>> &outputReferences) const
     {
+        if (floorState)
+        {
+            const uint32_t floorCount = floorState->outputCountForAmount(amount);
+            for (auto it = globalIndexes.begin(); it != globalIndexes.end(); ++it)
+            {
+                if (*it < floorCount)
+                {
+                    // Compact consensus state deliberately excludes historical tx hashes.
+                    return ExtractOutputKeysResult::INVALID_GLOBAL_INDEX;
+                }
+            }
+        }
         return extractKeyOutputs(
             amount,
             getTopBlockIndex(),
@@ -1748,7 +1780,14 @@ namespace CryptoNote
 
         auto batch = BlockchainReadBatch().requestBlockIndexByBlockHash(blockHash);
         auto result = readDatabase(batch);
-        return result.getBlockIndexesByBlockHashes().at(blockHash);
+        const auto &indexes = result.getBlockIndexesByBlockHashes();
+        const auto found = indexes.find(blockHash);
+        if (found == indexes.end())
+        {
+            throw std::runtime_error("requested block hash is absent from compact blockchain database: " +
+                                     Common::podToHex(blockHash));
+        }
+        return found->second;
     }
 
     bool DatabaseBlockchainCache::hasTransaction(const Crypto::Hash &transactionHash) const
@@ -2063,9 +2102,15 @@ namespace CryptoNote
     size_t DatabaseBlockchainCache::getKeyOutputsCountForAmount(uint64_t amount, uint32_t blockIndex) const
     {
         uint32_t outputsCount = requestKeyOutputGlobalIndexesCountForAmount(amount, database);
+        const uint32_t floorCount = floorState ? floorState->outputCountForAmount(amount) : 0;
+        outputsCount = std::max(outputsCount, floorCount);
+        if (blockIndex >= (floorState ? floorState->height() : 0) && outputsCount == floorCount)
+        {
+            return floorCount;
+        }
 
         auto getOutput = std::bind(retrieveKeyOutput, std::placeholders::_1, std::placeholders::_2, std::ref(database));
-        auto begin = DbOutputConstIterator(getOutput, amount, 0);
+        auto begin = DbOutputConstIterator(getOutput, amount, floorCount);
         auto end = DbOutputConstIterator(getOutput, amount, outputsCount);
 
         auto it = std::lower_bound(begin,
@@ -2074,7 +2119,7 @@ namespace CryptoNote
                                    [](const PackedOutIndex &output, uint32_t blockIndex)
                                    { return output.blockIndex < blockIndex; });
 
-        size_t result = static_cast<size_t>(std::distance(begin, it));
+        size_t result = static_cast<size_t>(floorCount) + static_cast<size_t>(std::distance(begin, it));
         logger(Logging::DEBUGGING) << "Key outputs count for amount " << amount << " is " << result
                                    << " by block index " << blockIndex;
 
@@ -2315,6 +2360,10 @@ namespace CryptoNote
         auto batch = BlockchainReadBatch().requestKeyOutputGlobalIndexesCountForAmount(amount);
         auto result = readDatabase(batch);
         auto outputsCount = result.getKeyOutputGlobalIndexesCountForAmounts();
+        if (outputsCount.count(amount) == 0 && floorState)
+        {
+            outputsCount[amount] = floorState->outputCountForAmount(amount);
+        }
         auto outputsToPick = std::min(static_cast<uint32_t>(count), outputsCount[amount]);
 
         std::vector<uint32_t> resultOuts;
@@ -2340,10 +2389,61 @@ namespace CryptoNote
                 return resultOuts;
             }
 
+            uint32_t upperBlockIndex = 0;
+
+            /* Only select outputs old enough to be used as decoys. */
+            if (blockIndex >= CryptoNote::parameters::CRYPTONOTE_MINED_MONEY_UNLOCK_WINDOW_V2_HEIGHT
+                                  + CryptoNote::parameters::CRYPTONOTE_MINED_MONEY_UNLOCK_WINDOW_V2)
+            {
+                upperBlockIndex = blockIndex - CryptoNote::parameters::CRYPTONOTE_MINED_MONEY_UNLOCK_WINDOW_V2;
+            }
+            else if (blockIndex >= CryptoNote::parameters::CRYPTONOTE_MINED_MONEY_UNLOCK_WINDOW)
+            {
+                upperBlockIndex = blockIndex - CryptoNote::parameters::CRYPTONOTE_MINED_MONEY_UNLOCK_WINDOW;
+            }
+
+            /* Floor outputs have no PackedOutIndex or historical transaction row in
+               the compact database. Resolve them directly from the verified floor
+               state; only post-floor indexes may use the legacy database path. */
+            std::vector<uint32_t> databaseGlobalIndexes;
+            databaseGlobalIndexes.reserve(globalIndexes.size());
+            const uint32_t floorCount = floorState ? floorState->outputCountForAmount(amount) : 0;
+            for (const auto globalIndex : globalIndexes)
+            {
+                if (floorState && globalIndex < floorCount)
+                {
+                    FloorState::Output output;
+                    if (!floorState->getOutput(amount, globalIndex, output))
+                    {
+                        logger(Logging::DEBUGGING)
+                            << "getRandomOutsByAmount: failed to resolve floor output " << globalIndex;
+                        throw std::runtime_error("Invalid floor output index");
+                    }
+
+                    /* Every floor output predates upperBlockIndex here. Its own
+                       unlockTime still has to be honoured. */
+                    if (isTransactionSpendTimeUnlocked(output.unlockTime, blockIndex))
+                    {
+                        resultOuts.push_back(globalIndex);
+                        --outputsToPick;
+                    }
+                }
+                else
+                {
+                    databaseGlobalIndexes.push_back(globalIndex);
+                }
+            }
+
+            if (databaseGlobalIndexes.empty())
+            {
+                continue;
+            }
+
             std::vector<PackedOutIndex> outputs;
-            if (extractKeyOtputIndexes(amount,
-                                       Common::ArrayView<uint32_t>(globalIndexes.data(), globalIndexes.size()),
-                                       outputs)
+            if (extractKeyOtputIndexes(
+                    amount,
+                    Common::ArrayView<uint32_t>(databaseGlobalIndexes.data(), databaseGlobalIndexes.size()),
+                    outputs)
                 != ExtractOutputKeysResult::SUCCESS)
             {
                 logger(Logging::DEBUGGING) << "getRandomOutsByAmount: failed to extract key output indexes";
@@ -2357,30 +2457,17 @@ namespace CryptoNote
                 throw std::runtime_error("Error while requesting transactions"); // TODO: make error code
             }
 
-            assert(globalIndexes.size() == transactions.size());
-
-            uint32_t uppperBlockIndex = 0;
-
-            /* Only select unlocked outputs. */
-            if (blockIndex >= CryptoNote::parameters::CRYPTONOTE_MINED_MONEY_UNLOCK_WINDOW_V2_HEIGHT
-                                  + CryptoNote::parameters::CRYPTONOTE_MINED_MONEY_UNLOCK_WINDOW_V2)
-            {
-                uppperBlockIndex = blockIndex - CryptoNote::parameters::CRYPTONOTE_MINED_MONEY_UNLOCK_WINDOW_V2;
-            }
-            else if (blockIndex >= CryptoNote::parameters::CRYPTONOTE_MINED_MONEY_UNLOCK_WINDOW)
-            {
-                uppperBlockIndex = blockIndex - CryptoNote::parameters::CRYPTONOTE_MINED_MONEY_UNLOCK_WINDOW;
-            }
+            assert(databaseGlobalIndexes.size() == transactions.size());
 
             for (size_t i = 0; i < transactions.size(); ++i)
             {
                 if (!isTransactionSpendTimeUnlocked(transactions[i].unlockTime, blockIndex)
-                    || transactions[i].blockIndex > uppperBlockIndex)
+                    || transactions[i].blockIndex > upperBlockIndex)
                 {
                     continue;
                 }
 
-                resultOuts.push_back(globalIndexes[i]);
+                resultOuts.push_back(databaseGlobalIndexes[i]);
                 --outputsToPick;
             }
         }
@@ -2396,16 +2483,48 @@ namespace CryptoNote
                                               PackedOutIndex index,
                                               uint32_t globalIndex)> callback) const
     {
+        std::map<std::pair<IBlockchainCache::Amount, IBlockchainCache::GlobalOutputIndex>, KeyOutputInfo> sortedResult;
         BlockchainReadBatch batch;
+        size_t databaseRequests = 0;
+        const uint32_t floorCount = floorState ? floorState->outputCountForAmount(amount) : 0;
         for (auto it = globalIndexes.begin(); it != globalIndexes.end(); ++it)
         {
-            batch.requestKeyOutputInfo(amount, *it);
+            if (floorState && *it < floorCount)
+            {
+                FloorState::Output output;
+                if (!floorState->getOutput(amount, *it, output))
+                {
+                    return ExtractOutputKeysResult::INVALID_GLOBAL_INDEX;
+                }
+                KeyOutputInfo info{};
+                info.publicKey = output.publicKey;
+                info.unlockTime = output.unlockTime;
+                sortedResult.emplace(std::make_pair(amount, *it), info);
+            }
+            else
+            {
+                batch.requestKeyOutputInfo(amount, *it);
+                ++databaseRequests;
+            }
         }
-
-        auto result = readDatabase(batch).getKeyOutputInfo();
-        std::map<std::pair<IBlockchainCache::Amount, IBlockchainCache::GlobalOutputIndex>, KeyOutputInfo> sortedResult(
-            result.begin(),
-            result.end());
+        if (databaseRequests)
+        {
+            const auto databaseResult = readDatabase(batch).getKeyOutputInfo();
+            sortedResult.insert(databaseResult.begin(), databaseResult.end());
+        }
+        if (sortedResult.size() != globalIndexes.getSize())
+        {
+            logger(Logging::DEBUGGING) << "extractKeyOutputs failed: requested " << globalIndexes.getSize()
+                                       << " output(s), resolved " << sortedResult.size();
+            return ExtractOutputKeysResult::INVALID_GLOBAL_INDEX;
+        }
+        for (auto it = globalIndexes.begin(); it != globalIndexes.end(); ++it)
+        {
+            if (sortedResult.count(std::make_pair(amount, *it)) != 1)
+            {
+                return ExtractOutputKeysResult::INVALID_GLOBAL_INDEX;
+            }
+        }
         for (const auto &kv : sortedResult)
         {
             ExtendedTransactionInfo tx;
@@ -2415,17 +2534,12 @@ namespace CryptoNote
             tx.outputs[kv.second.outputIndex] = KeyOutput {kv.second.publicKey};
             PackedOutIndex fakePoi;
             fakePoi.outputIndex = kv.second.outputIndex;
-
-            // TODO: change the interface of extractKeyOutputs to return vector of structures instead of passing
-            // callback as predicate
-            auto ret = callback(tx, fakePoi, kv.first.second);
+            const auto ret = callback(tx, fakePoi, kv.first.second);
             if (ret != ExtractOutputKeysResult::SUCCESS)
             {
-                logger(Logging::DEBUGGING) << "extractKeyOutputs failed : callback returned error";
                 return ret;
             }
         }
-
         return ExtractOutputKeysResult::SUCCESS;
     }
 

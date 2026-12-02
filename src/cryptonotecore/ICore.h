@@ -242,6 +242,9 @@ namespace CryptoNote
          */
         virtual uint32_t getSyncFloorHeight() const = 0;
 
+        /** True only when the complete compact pre-floor verification state is loaded. */
+        virtual bool hasCompactFloorState() const = 0;
+
         /**
          * Bootstrap the chain state to @p bootstrapHeight so that normal P2P sync
          * can continue from that height rather than from genesis.

@@ -252,7 +252,7 @@ void RpcServer::setupRoutes(httplib::Server &srv, const bool isIpc)
         .Post("/queryblockslite", router(&RpcServer::queryBlocksLite, RpcMode::Default, bodyRequired, syncNotRequired))
         .Post("/get_transactions_status", router(&RpcServer::getTransactionsStatus, RpcMode::Default, bodyRequired, syncNotRequired))
         .Post("/get_pool_changes_lite", router(&RpcServer::getPoolChanges, RpcMode::Default, bodyRequired, syncNotRequired))
-        .Post("/queryblocksdetailed", router(&RpcServer::queryBlocksDetailed, RpcMode::AllMethodsEnabled, bodyRequired, syncNotRequired))
+        .Post("/queryblocksdetailed", router(&RpcServer::queryBlocksDetailed, RpcMode::BlockExplorerEnabled, bodyRequired, syncNotRequired))
         .Post("/get_o_indexes", router(&RpcServer::getGlobalIndexesDeprecated, RpcMode::Default, bodyRequired, syncNotRequired))
         .Post("/getrawblocks", router(&RpcServer::getRawBlocks, RpcMode::Default, bodyRequired, syncNotRequired))
 
@@ -1651,11 +1651,11 @@ std::tuple<Error, uint16_t> RpcServer::getBlockTemplateJsonRpc(
     httplib::Response &res,
     const rapidjson::Document &body)
 {
-    if (!m_miningEnabled || m_core->getSyncFloorHeight() > 0)
+    if (!m_miningEnabled || (m_core->getSyncFloorHeight() > 0 && !m_core->hasCompactFloorState()))
     {
         failJsonRpcRequest(
             -10,
-            "Mining is disabled. Nodes bootstrapped with --sync-from-height cannot serve mining work safely.",
+            "Mining is disabled. This bootstrapped node has no complete compact floor verification state.",
             res
         );
         return {SUCCESS, 200};
@@ -1790,11 +1790,11 @@ std::tuple<Error, uint16_t> RpcServer::submitBlockJsonRpc(
     httplib::Response &res,
     const rapidjson::Document &body)
 {
-    if (!m_miningEnabled || m_core->getSyncFloorHeight() > 0)
+    if (!m_miningEnabled || (m_core->getSyncFloorHeight() > 0 && !m_core->hasCompactFloorState()))
     {
         failJsonRpcRequest(
             -10,
-            "Mining is disabled. Nodes bootstrapped with --sync-from-height cannot accept mined blocks safely.",
+            "Mining is disabled. This bootstrapped node has no complete compact floor verification state.",
             res
         );
         return {SUCCESS, 200};
