@@ -71,7 +71,18 @@ namespace DaemonConfig
 
     void handleSettings(const int argc, char *argv[], DaemonConfiguration &config)
     {
-        cxxopts::Options options(argv[0], CryptoNote::getProjectCLIHeader());
+        /* Every boolean option carries an implicit "true", so a bare --option
+           means true and an explicit false must use the "=" form. A
+           space-separated "--option false" is NOT parsed as a value: the flag
+           stays true and the "false" is dropped as an unrecognised positional
+           argument, silently. */
+        cxxopts::Options options(
+            argv[0],
+            CryptoNote::getProjectCLIHeader()
+                + " Boolean options: a bare --option means true. To make one\n"
+                  " false, use the = form, e.g. --automatic-db-compaction=false.\n"
+                  " A space-separated \"--option false\" is not parsed as a value\n"
+                  " and silently leaves the option enabled.\n");
 
         // clang-format off
         options.add_options("Core")
