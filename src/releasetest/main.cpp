@@ -165,7 +165,7 @@ namespace
               "unvalidated orphan is not relayed");
     }
 
-    void appendRewindFixtureBlock(
+    Crypto::Hash appendFixtureBlock(
         CryptoNote::IBlockchainCache &chain,
         const CryptoNote::Currency &currency,
         const uint32_t salt)
@@ -188,6 +188,59 @@ namespace
             0,
             1,
             std::move(rawBlock));
+        return CryptoNote::getObjectHash(block.baseTransaction);
+    }
+
+    void testGenesisOnlyRestart()
+    {
+        namespace fs = std::filesystem;
+        const auto nonce = std::chrono::high_resolution_clock::now().time_since_epoch().count();
+        const auto dir = fs::temp_directory_path() / ("derogold-genesis-test-" + std::to_string(nonce));
+        if (!fs::create_directory(dir))
+        {
+            check(false, "create a fresh genesis test directory");
+            return;
+        }
+
+        try
+        {
+            auto logger = std::make_shared<Logging::ConsoleLogger>(Logging::FATAL);
+            const auto currency = CryptoNote::CurrencyBuilder(logger).currency();
+            const auto genesisTx = CryptoNote::getObjectHash(currency.genesisBlock().baseTransaction);
+
+            for (int pass = 0; pass < 2; ++pass)
+            {
+                CryptoNote::DataBaseConfig config(dir.string(), 1, 64, 16, 16, 16, false, false);
+                CryptoNote::RocksDBWrapper database(logger, std::move(config));
+                database.init();
+                {
+                    CryptoNote::DatabaseBlockchainCacheFactory factory(database, logger);
+                    auto chain = factory.createRootBlockchainCache(currency);
+                    check(chain->getTopBlockIndex() == 0, "genesis is the only block");
+                    std::vector<uint32_t> indexes;
+                    check(chain->getTransactionGlobalIndexes(genesisTx, indexes) && indexes == std::vector<uint32_t> {0},
+                          "genesis reward keeps global index zero across restart");
+
+                    if (pass == 1)
+                    {
+                        // This fixture reuses the genesis amount with a distinct coinbase transaction.
+                        const auto nextTx = appendFixtureBlock(*chain, currency, 1);
+                        indexes.clear();
+                        check(chain->getTransactionGlobalIndexes(nextTx, indexes) && indexes == std::vector<uint32_t> {1},
+                              "next reward of the same amount gets global index one");
+                    }
+                }
+                database.shutdown();
+            }
+        }
+        catch (const std::exception &error)
+        {
+            check(false, std::string("genesis restart fixture failed: ") + error.what());
+        }
+
+        std::error_code cleanupError;
+        fs::remove_all(dir, cleanupError);
+        check(!cleanupError, "genesis restart fixture removes its temporary database");
     }
 
     void testRewindCanResumeInSameProcess()
@@ -213,9 +266,9 @@ namespace
                 CryptoNote::DatabaseBlockchainCacheFactory factory(database, logger);
                 auto chain = factory.createRootBlockchainCache(currency);
 
-                appendRewindFixtureBlock(*chain, currency, 1);
-                appendRewindFixtureBlock(*chain, currency, 2);
-                appendRewindFixtureBlock(*chain, currency, 3);
+                appendFixtureBlock(*chain, currency, 1);
+                appendFixtureBlock(*chain, currency, 2);
+                appendFixtureBlock(*chain, currency, 3);
 
                 const Crypto::Hash retainedHash = chain->getBlockHash(1);
                 chain->rewind(2);
@@ -224,7 +277,7 @@ namespace
                 check(chain->getTopBlockHash() == retainedHash, "rewind retains the expected canonical tip");
                 check(chain->getChildCount() == 0, "rewind does not retain the discarded tail as a child chain");
 
-                appendRewindFixtureBlock(*chain, currency, 100);
+                appendFixtureBlock(*chain, currency, 100);
 
                 check(chain->getTopBlockIndex() == 2, "rewound cache accepts a replacement block immediately");
                 check(chain->getChildCount() == 0, "replacement block remains on the main cache after rewind");
@@ -278,6 +331,7 @@ int main()
     testTransactionPoolPolicy();
     testHistoricalFusionBoundaries();
     testCompetingChainPolicy();
+    testGenesisOnlyRestart();
     testRewindCanResumeInSameProcess();
     testConfiguredPowMap();
 
